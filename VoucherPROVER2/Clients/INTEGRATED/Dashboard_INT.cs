@@ -800,9 +800,14 @@ namespace VoucherPROVER2.Clients.INT
                                 if (textObject_JVRefnumber != null)
                                     textObject_JVRefnumber.Text = refNumberCR;
 
-                                // Assign to the FormulaMemo field instead of TextObject
-                                string escapedMemo = (displayMemo ?? "").Replace("\"", "\"\"");
-                                cRJV_INT.DataDefinition.FormulaFields["FormulaMemo"].Text = $"\"{escapedMemo}\"";
+                                string safeMemo = (displayMemo ?? "").Replace("\"", "\"\"");
+
+                                // Match the exact font name and size set on FormulaMemo1 in CRJV_INT.rpt (e.g., Times New Roman, 9pt or 10pt)
+                                using (Font memoFont = new Font("Times New Roman", 9.5f, FontStyle.Regular))
+                                {
+                                    string wrappedFormula = WrapMemoToFitWidth(safeMemo, memoFont, 6800);
+                                    cRJV_INT.DataDefinition.FormulaFields["FormulaMemo"].Text = $"\"{wrappedFormula}\"";
+                                }
 
                                 var signatories = accessToDatabase.RetrieveAllSignatoryData("JV");
 
@@ -848,27 +853,38 @@ namespace VoucherPROVER2.Clients.INT
             return panel_RefNumber_CR;
         }
 
-        private string WrapLongWords(string input, int maxWordLength = 30)
+        private static string WrapMemoToFitWidth(string text, Font font, int maxWidthInTwips)
         {
-            if (string.IsNullOrWhiteSpace(input))
-                return string.Empty;
+            if (string.IsNullOrWhiteSpace(text)) return "";
 
-            string[] words = input.Split(new[] { ' ' }, StringSplitOptions.None);
+            // Convert twips to screen pixels (96 DPI standard: 15 twips = 1 pixel)
+            // Subtract 12 pixels (~180 twips) as a clean right padding buffer inside the column
+            int maxPixelWidth = (maxWidthInTwips / 15) - 12;
 
-            for (int i = 0; i < words.Length; i++)
+            string[] words = text.Split(' ');
+            var lines = new List<string>();
+            string currentLine = "";
+
+            foreach (string word in words)
             {
-                if (words[i].Length > maxWordLength)
+                string testLine = string.IsNullOrEmpty(currentLine) ? word : $"{currentLine} {word}";
+                int textWidth = TextRenderer.MeasureText(testLine, font, Size.Empty, TextFormatFlags.NoPadding).Width;
+
+                if (textWidth > maxPixelWidth && !string.IsNullOrEmpty(currentLine))
                 {
-                    var chunks = new List<string>();
-                    for (int j = 0; j < words[i].Length; j += maxWordLength)
-                    {
-                        chunks.Add(words[i].Substring(j, Math.Min(maxWordLength, words[i].Length - j)));
-                    }
-                    words[i] = string.Join(" ", chunks);
+                    lines.Add(currentLine);
+                    currentLine = word;
+                }
+                else
+                {
+                    currentLine = testLine;
                 }
             }
 
-            return string.Join(" ", words);
+            if (!string.IsNullOrEmpty(currentLine))
+                lines.Add(currentLine);
+
+            return string.Join("\" + ChrW(10) + \"", lines);
         }
 
 
