@@ -1043,9 +1043,9 @@ namespace VoucherPROVER2.Clients.INT
             return accountMap;
         }
 
-        private Dictionary<string, string> GetAccountNumbersMap(QBSessionManager sessionManager)
+        private Dictionary<string, string> GetAccountNumbersMap(QBSessionManager sessionManager, bool forceRefresh = true)
         {
-            if (_cachedAccountNumbersMap != null) return _cachedAccountNumbersMap;
+            if (!forceRefresh && _cachedAccountNumbersMap != null) return _cachedAccountNumbersMap;
 
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1057,6 +1057,7 @@ namespace VoucherPROVER2.Clients.INT
                 IAccountQuery accountQuery = request.AppendAccountQueryRq();
                 accountQuery.ORAccountListQuery.AccountListFilter.ActiveStatus.SetValue(ENActiveStatus.asAll);
                 accountQuery.IncludeRetElementList.Add("FullName");
+                accountQuery.IncludeRetElementList.Add("Name");
                 accountQuery.IncludeRetElementList.Add("AccountNumber");
 
                 IMsgSetResponse response = sessionManager.DoRequests(request);
@@ -1067,11 +1068,15 @@ namespace VoucherPROVER2.Clients.INT
                     for (int i = 0; i < accountList.Count; i++)
                     {
                         IAccountRet account = accountList.GetAt(i);
-                        string fullName = account.FullName?.GetValue() ?? "";
+                        string fullName = account.FullName?.GetValue()?.Trim() ?? "";
+                        string name = account.Name?.GetValue()?.Trim() ?? "";
                         string acctNum = account.AccountNumber?.GetValue()?.Trim() ?? "";
 
                         if (!string.IsNullOrEmpty(fullName) && !map.ContainsKey(fullName))
                             map.Add(fullName, acctNum);
+
+                        if (!string.IsNullOrEmpty(name) && !map.ContainsKey(name))
+                            map.Add(name, acctNum);
                     }
                 }
 
@@ -1090,9 +1095,16 @@ namespace VoucherPROVER2.Clients.INT
             if (string.IsNullOrWhiteSpace(fullName)) return "";
             string trimmedName = fullName.Trim();
 
+            // 1. Check exact QuickBooks AccountNumber field from the cached map first (e.g., "1610-2" or "1001")
             if (map.TryGetValue(trimmedName, out string acctNum) && !string.IsNullOrWhiteSpace(acctNum))
                 return acctNum;
 
+            // 2. Fallback: Extract from the AccountName string if AccountNumber is blank in QB
+            string extracted = ExtractAccountNumber(trimmedName);
+            if (!string.IsNullOrWhiteSpace(extracted))
+                return extracted;
+
+            // 3. Walk up parent hierarchy if subaccount has no number
             string currentPath = trimmedName;
             while (currentPath.Contains(':'))
             {
@@ -1102,19 +1114,21 @@ namespace VoucherPROVER2.Clients.INT
                     return parentAcctNum;
             }
 
-            return ExtractAccountNumber(trimmedName);
+            return "";
         }
 
         private string ExtractAccountNumber(string fullName)
         {
             if (string.IsNullOrWhiteSpace(fullName)) return "";
             var hierarchy = fullName.Split(new[] { ':' }, StringSplitOptions.RemoveEmptyEntries);
+
             for (int i = hierarchy.Length - 1; i >= 0; i--)
             {
                 string segment = hierarchy[i].Trim();
-                var parts = segment.Split(new[] { ' ', '·', '-' }, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length > 0 && parts[0].All(char.IsDigit))
-                    return parts[0];
+                // Matches leading digits with optional hyphen/dot segments (e.g., "1001", "1610-2", "1610.02")
+                var match = Regex.Match(segment, @"^(\d+(?:[-\.]\d+)*)");
+                if (match.Success)
+                    return match.Groups[1].Value;
             }
             return "";
         }

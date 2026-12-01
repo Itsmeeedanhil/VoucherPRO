@@ -791,14 +791,18 @@ namespace VoucherPROVER2.Clients.INT
                                     ?.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? "";
 
                                 string displayMemo = firstMemo.Contains('.')
-                                        ? firstMemo.Split(new[] { '.' }, 2)[1].Trim()
-                                        : firstMemo.Trim();
+                                            ? firstMemo.Split(new[] { '.' }, 2)[1].Trim()
+                                            : firstMemo.Trim();
+
+                                // Collapse hard line breaks and extra whitespace so it wraps naturally
+                                displayMemo = Regex.Replace(displayMemo, @"\s+", " ").Trim();
 
                                 if (textObject_JVRefnumber != null)
                                     textObject_JVRefnumber.Text = refNumberCR;
 
-                                if (textObject_JVMemo != null)
-                                    textObject_JVMemo.Text = displayMemo;
+                                // Assign to the FormulaMemo field instead of TextObject
+                                string escapedMemo = (displayMemo ?? "").Replace("\"", "\"\"");
+                                cRJV_INT.DataDefinition.FormulaFields["FormulaMemo"].Text = $"\"{escapedMemo}\"";
 
                                 var signatories = accessToDatabase.RetrieveAllSignatoryData("JV");
 
@@ -1482,6 +1486,32 @@ namespace VoucherPROVER2.Clients.INT
                 return value.Length <= maxLength ? value : value.Substring(0, maxLength);
             }
 
+            string CleanAccountNameForDisplay(string fullName, string accountNumber)
+            {
+                if (string.IsNullOrWhiteSpace(fullName)) return "";
+
+                var segments = fullName.Split(new[] { ':' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < segments.Length; i++)
+                {
+                    string seg = segments[i].Trim();
+
+                    if (!string.IsNullOrWhiteSpace(accountNumber) &&
+                        seg.StartsWith(accountNumber, StringComparison.OrdinalIgnoreCase))
+                    {
+                        seg = seg.Substring(accountNumber.Length).Trim();
+                        seg = System.Text.RegularExpressions.Regex.Replace(seg, @"^[-·:\s]+", "").Trim();
+                    }
+                    else
+                    {
+                        seg = System.Text.RegularExpressions.Regex.Replace(seg, @"^\d+(?:[-\.]\d+)*\s*[-·:]\s*", "").Trim();
+                    }
+
+                    segments[i] = seg;
+                }
+
+                return string.Join(":", segments);
+            }
+
             using (OleDbConnection connection = new OleDbConnection(connectionString))
             {
                 connection.Open();
@@ -1495,9 +1525,9 @@ namespace VoucherPROVER2.Clients.INT
                         }
 
                         string insertQuery = @"INSERT INTO JV_Compiled 
-                                       (RefNumber, [AccountNumber], [Particulars], [Class], [Name], [Debit], [Credit], [Memo]) 
-                                       VALUES 
-                                       (@RefNumber, @AccountNumber, @Particulars, @Class, @Name, @Debit, @Credit, @Memo)";
+                               (RefNumber, [AccountNumber], [Particulars], [Class], [Name], [Debit], [Credit], [Memo]) 
+                               VALUES 
+                               (@RefNumber, @AccountNumber, @Particulars, @Class, @Name, @Debit, @Credit, @Memo)";
 
                         using (OleDbCommand command = new OleDbCommand(insertQuery, connection, tx))
                         {
@@ -1513,7 +1543,8 @@ namespace VoucherPROVER2.Clients.INT
                             foreach (var line in journalData)
                             {
                                 string accountNumber = SafeTruncate(line.AccountNumber, 50);
-                                string particulars = SafeTruncate(line.AccountName, 255);
+                                string cleanedName = CleanAccountNameForDisplay(line.AccountName, accountNumber);
+                                string particulars = SafeTruncate(cleanedName, 255);
                                 string className = line.Class;
                                 string nameValue = SafeTruncate(line.Name, 255);
                                 string memoValue = SafeTruncate(line.Memo, 255);
