@@ -791,10 +791,10 @@ namespace VoucherPROVER2.Clients.INT
                                     ?.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? "";
 
                                 string displayMemo = firstMemo.Contains('.')
-                                            ? firstMemo.Split(new[] { '.' }, 2)[1].Trim()
-                                            : firstMemo.Trim();
+                                    ? firstMemo.Split(new[] { '.' }, 2)[1].Trim()
+                                    : firstMemo.Trim();
 
-                                // Collapse hard line breaks and extra whitespace so it wraps naturally
+                                // Collapse hard line breaks and extra whitespace so Crystal Reports wraps naturally
                                 displayMemo = Regex.Replace(displayMemo, @"\s+", " ").Trim();
 
                                 if (textObject_JVRefnumber != null)
@@ -802,10 +802,12 @@ namespace VoucherPROVER2.Clients.INT
 
                                 string safeMemo = (displayMemo ?? "").Replace("\"", "\"\"");
 
-                                // Match the exact font name and size set on FormulaMemo1 in CRJV_INT.rpt (e.g., Times New Roman, 9pt or 10pt)
+                                var memoFieldObj = cRJV_INT.ReportDefinition.ReportObjects["FormulaMemo1"]; // verify exact object Name in Properties window
+                                int safeTwipWidth = memoFieldObj != null ? memoFieldObj.Width - 450 : 6200;
+
                                 using (Font memoFont = new Font("Times New Roman", 9.5f, FontStyle.Regular))
                                 {
-                                    string wrappedFormula = WrapMemoToFitWidth(safeMemo, memoFont, 6800);
+                                    string wrappedFormula = WrapMemoToFitWidth(safeMemo, memoFont, safeTwipWidth);
                                     cRJV_INT.DataDefinition.FormulaFields["FormulaMemo"].Text = $"\"{wrappedFormula}\"";
                                 }
 
