@@ -249,7 +249,7 @@ namespace VoucherPROVER2.Clients.INT
                 ICheckRet check = detailList.GetAt(0);
 
                 DateTime txnDate = check.TxnDate?.GetValue() ?? DateTime.MinValue;
-                string bankAccount = check.AccountRef?.FullName?.GetValue() ?? "";
+                string bankAccount = CleanQBName(check.AccountRef?.FullName?.GetValue());
                 string payee = check.PayeeEntityRef?.FullName?.GetValue() ?? "";
                 string memo = check.Memo?.GetValue() ?? "";
                 string address1 = check.Address?.Addr1?.GetValue() ?? "";
@@ -279,8 +279,8 @@ namespace VoucherPROVER2.Clients.INT
                             AddressBlockAddr3 = address3,
                             AddressBlockAddr4 = address4,
                             AddressCity = addressCity,
-                            Account = exp.AccountRef?.FullName?.GetValue() ?? "",
-                            ExpenseClass = exp.ClassRef?.FullName?.GetValue() ?? "",
+                            Account = CleanQBName(exp.AccountRef?.FullName?.GetValue(), isAccount: true),
+                            ExpenseClass = CleanQBName(exp.ClassRef?.FullName?.GetValue(), isAccount: false),
                             ExpensesAmount = exp.Amount?.GetValue() ?? 0,
                             ExpensesMemo = exp.Memo?.GetValue() ?? "",
                             ExpensesCustomerJob = exp.CustomerRef?.FullName?.GetValue() ?? "",
@@ -311,10 +311,12 @@ namespace VoucherPROVER2.Clients.INT
                                 AddressBlockAddr3 = address3,
                                 AddressBlockAddr4 = address4,
                                 AddressCity = addressCity,
-                                Item = item.ItemRef?.FullName?.GetValue() ?? "",
+                                Item = CleanQBName(item.ItemRef?.FullName?.GetValue(), isAccount: false),
                                 ItemDescription = item.Desc?.GetValue() ?? "",
-                                ItemClass = item.ClassRef?.FullName?.GetValue() ?? "",
+                                ItemClass = CleanQBName(item.ClassRef?.FullName?.GetValue(), isAccount: false),
                                 ItemAmount = item.Amount?.GetValue() ?? 0,
+                                // Also capture Item-level Memo/CustomerJob if your checks use them:
+                                ExpensesCustomerJob = item.CustomerRef?.FullName?.GetValue() ?? "",
                                 ItemType = ItemType.Item
                             });
                         }
@@ -329,6 +331,62 @@ namespace VoucherPROVER2.Clients.INT
 
             return checks;
         }
+
+
+        public static string CleanQBName(string rawFullName, bool isAccount = false, bool stripCustomPrefix = false)
+        {
+            if (string.IsNullOrWhiteSpace(rawFullName))
+                return string.Empty;
+
+            // 1. Always take the leaf name after ':' (e.g., "Parent:Child" -> "Child")
+            string name = rawFullName.Contains(":")
+                ? rawFullName.Split(':').Last().Trim()
+                : rawFullName.Trim();
+
+            if (!isAccount)
+            {
+                // Items & Classes: return as-is (keeps "3 in 1 Fog Disinfectant Solutio" intact)
+                return name;
+            }
+
+            // 2. Extract the account number if present (either before '·' or at the start of the name)
+            string acctNumber = "";
+            var numMatch = System.Text.RegularExpressions.Regex.Match(name, @"^([\d]+(?:-[\dA-Za-z]+)*)");
+            if (numMatch.Success)
+            {
+                acctNumber = numMatch.Groups[1].Value;
+            }
+
+            // 3. Strip QuickBooks' built-in Account Number separator ("7010 · Rent Expense" -> "Rent Expense")
+            int dotIndex = name.IndexOf('·');
+            if (dotIndex >= 0)
+            {
+                name = name.Substring(dotIndex + 1).Trim();
+            }
+
+            // 4. Strip any duplicate leading account number typed manually inside the Account Name
+            // ("6005-2 C/W-Bank Charges" -> "C/W-Bank Charges")
+            name = System.Text.RegularExpressions.Regex.Replace(
+                name,
+                @"^[\d]+(?:-[\dA-Za-z]+)*\s*[-–]?\s*",
+                ""
+            ).Trim();
+
+            if (stripCustomPrefix)
+            {
+                name = System.Text.RegularExpressions.Regex.Replace(
+                    name,
+                    @"^[A-Za-z]+/[A-Za-z]+-\s*",
+                    ""
+                ).Trim();
+            }
+
+            // 5. Re-attach the single account number (if one exists)
+            return string.IsNullOrEmpty(acctNumber)
+                ? name
+                : $"{acctNumber} - {name}";
+        }
+
 
         // =========================================================================
         // 3. FAST BILL PAYMENT CHECK RETRIEVAL (CACHED COA + TWO-STAGE)
