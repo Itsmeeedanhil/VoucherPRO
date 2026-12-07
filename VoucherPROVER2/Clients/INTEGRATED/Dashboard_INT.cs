@@ -1222,13 +1222,16 @@ namespace VoucherPROVER2.Clients.INT
 
                 string refumber2 = bills[0].RefNumber.Contains("/") ? bills[0].RefNumber.Split('/').Last() : bills[0].RefNumber;
                 string rawBankAccount = (bills[0].BankAccount ?? "").Contains(":")
-                    ? (bills[0].BankAccount ?? "").Split(':').Last().Trim()
-                    : (bills[0].BankAccount ?? "");
+                        ? (bills[0].BankAccount ?? "").Split(':').Last().Trim()
+                        : (bills[0].BankAccount ?? "").Trim();
 
-                // Strips any prefix before a dash (e.g., "1010 - CIB - RCBC Congressional" or "CIB - RCBC Congressional" -> "RCBC Congressional")
-                string bankaccount = rawBankAccount.Contains("-")
-                    ? rawBankAccount.Split('-').Last().Trim()
-                    : Regex.Replace(rawBankAccount, @"^\d+\s*[:·.]*\s*", "").Trim();
+                // Strips leading account number (e.g., "1074 - " or "1074 · ") and optional "CIB - " prefix
+                string bankaccount = Regex.Replace(
+                    rawBankAccount,
+                    @"^(?:\d+\s*[-·.:]*\s*)?(?:CIB\s*[-·.:]*\s*)?",
+                    "",
+                    RegexOptions.IgnoreCase
+                ).Trim();
 
                 var bObj = bills[0];
 
